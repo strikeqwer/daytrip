@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>당일치기 핫플 동선 & 타임라인 가이드맵 제작 툴</title>
+<meta name="description" content="가고 싶은 장소와 시간을 입력하면 감성 여행 티켓처럼 예쁜 당일치기 타임라인 가이드맵을 자동으로 만들어주는 무료 툴입니다. A4 인쇄와 PDF 저장을 지원합니다.">
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@300;400;500;700&family=Noto+Serif+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<script>
+tailwind.config = {
+  theme: {
+    extend: {
+      colors: {
+        cream: '#FDFBF7',
+        beige: '#F3EEE4',
+        olive: '#7C8363',
+        olivedeep: '#5E6549',
+        warmgray: '#8B857B',
+        ink: '#3E3A33',
+      },
+      fontFamily: {
+        sans: ['"Noto Sans KR"', 'sans-serif'],
+        serif: ['"Noto Serif KR"', 'serif'],
+      }
+    }
+  }
+}
+</script>
+<style>
+  body { background: #F6F3EC; }
+  .a4-canvas {
+    aspect-ratio: 210 / 297;
+    background: #FDFBF7;
+  }
+  .dashed-line {
+    background-image: linear-gradient(to bottom, #C9C2B2 55%, transparent 45%);
+    background-size: 2px 10px;
+    width: 2px;
+  }
+  input, select, textarea { outline: none; }
+  input:focus, select:focus, textarea:focus { border-color: #7C8363 !important; }
+  ::placeholder { color: #B9B2A4; }
+
+  /* ---------- PRINT: A4 세로 한 장, 캔버스만 ---------- */
+  @media print {
+    @page { size: A4 portrait; margin: 0; }
+    body { background: #FDFBF7 !important; margin: 0; }
+    body * { visibility: hidden; }
+    #canvasArea, #canvasArea * { visibility: visible; }
+    #canvasArea {
+      position: fixed;
+      inset: 0;
+      width: 210mm;
+      height: 297mm;
+      margin: 0;
+      border: none !important;
+      border-radius: 0 !important;
+      box-shadow: none !important;
+      aspect-ratio: auto;
+      overflow: hidden;
+      -webkit-print-color-adjust: exact;
+      print-color-adjust: exact;
+    }
+    .no-print { display: none !important; }
+  }
+</style>
+</head>
+<body class="font-sans text-ink">
+
+<!-- ===== 헤더 ===== -->
+<header class="no-print max-w-6xl mx-auto px-4 pt-10 pb-6 text-center">
+  <p class="text-xs tracking-[0.35em] text-warmgray uppercase mb-2">Day Trip Guide Maker</p>
+  <h1 class="font-serif text-2xl md:text-3xl font-semibold">당일치기 핫플 동선 & 타임라인 가이드맵</h1>
+  <p class="text-sm text-warmgray mt-2">장소와 시간을 넣으면, 감성 여행사의 웰컴 패스처럼 정리해 드려요.</p>
+</header>
+
+<main class="max-w-6xl mx-auto px-4 pb-16 grid grid-cols-1 lg:grid-cols-[380px_1fr] gap-6 items-start">
+
+  <!-- ===== 입력 & 관리 패널 ===== -->
+  <section class="no-print bg-white rounded-2xl border border-beige shadow-sm p-5 space-y-5 lg:sticky lg:top-6">
+
+    <div>
+      <label class="text-xs font-medium text-warmgray tracking-wider">여행 제목</label>
+      <input id="tripTitle" type="text" placeholder='예: 성수동 당일치기 뽀개기 🗺️'
+        class="mt-1 w-full border border-beige rounded-xl px-3 py-2.5 text-sm bg-cream"
+        oninput="render()">
+    </div>
+
+    <div class="border-t border-beige pt-4">
+      <p class="text-xs font-medium text-warmgray tracking-wider mb-2">장소 추가</p>
+      <div class="grid grid-cols-3 gap-2 mb-2">
+        <select id="ampm" class="border border-beige rounded-xl px-2 py-2 text-sm bg-cream">
+          <option value="AM">오전</option>
+          <option value="PM" selected>오후</option>
+        </select>
+        <select id="hour" class="border border-beige rounded-xl px-2 py-2 text-sm bg-cream"></select>
+        <select id="minute" class="border border-beige rounded-xl px-2 py-2 text-sm bg-cream">
+          <option>00</option><option>10</option><option>15</option><option>20</option>
+          <option>30</option><option>40</option><option>45</option><option>50</option>
+        </select>
+      </div>
+      <input id="placeName" type="text" placeholder="장소 이름 (예: 어니언 성수)"
+        class="w-full border border-beige rounded-xl px-3 py-2.5 text-sm bg-cream mb-2">
+      <input id="placeMemo" type="text" placeholder="간단 메모 (예: 팡도르 필수 · 월요일 휴무)"
+        class="w-full border border-beige rounded-xl px-3 py-2.5 text-sm bg-cream mb-3">
+      <button onclick="addPlace()"
+        class="w-full bg-olive hover:bg-olivedeep transition text-white rounded-xl py-2.5 text-sm font-medium">
+        + 타임라인에 추가
+      </button>
+      <p id="formError" class="hidden text-xs text-red-400 mt-2">장소 이름을 입력해 주세요.</p>
+    </div>
+
+    <!-- 추가된 장소 목록 -->
+    <div class="border-t border-beige pt-4">
+      <div class="flex items-center justify-between mb-2">
+        <p class="text-xs font-medium text-warmgray tracking-wider">추가된 장소 <span id="countBadge" class="text-olive"></span></p>
+        <button onclick="autoSort()" class="text-xs text-olive hover:text-olivedeep underline underline-offset-2">시간순 자동 정렬</button>
+      </div>
+      <ul id="placeList" class="space-y-2"></ul>
+      <p id="emptyMsg" class="text-xs text-warmgray/70 text-center py-4">아직 추가된 장소가 없어요.</p>
+    </div>
+
+    <button onclick="window.print()"
+      class="w-full border-2 border-olive text-olive hover:bg-olive hover:text-white transition rounded-xl py-2.5 text-sm font-medium">
+      🖨 A4 가이드북 출력 / PDF 저장
+    </button>
+    <p class="text-[11px] text-warmgray/80 leading-relaxed">인쇄 창에서 "PDF로 저장"을 선택하면 파일로 저장돼요. 배경 그래픽 옵션을 켜면 더 예쁘게 나옵니다.</p>
+  </section>
+
+  <!-- ===== A4 캔버스 뷰 ===== -->
+  <section id="canvasArea" class="a4-canvas w-full max-w-[560px] mx-auto lg:mx-0 rounded-lg border border-beige shadow-md overflow-hidden relative flex flex-col">
+    <!-- 티켓 상단 -->
+    <div class="px-10 pt-10 pb-6 text-center">
+      <p class="text-[10px] tracking-[0.4em] text-warmgray uppercase">One-day Welcome Pass</p>
+      <h2 id="canvasTitle" class="font-serif text-2xl font-bold mt-2 leading-snug">나의 당일치기 가이드북</h2>
+      <p id="canvasDate" class="text-xs text-warmgray mt-2"></p>
+      <div class="flex items-center justify-center gap-3 mt-5">
+        <span class="h-px w-16 bg-beige"></span>
+        <span class="text-olive text-xs">✦</span>
+        <span class="h-px w-16 bg-beige"></span>
+      </div>
+    </div>
+
+    <!-- 타임라인 -->
+    <div class="flex-1 px-10 pb-6">
+      <div id="timeline" class="relative"></div>
+      <p id="canvasEmpty" class="text-center text-sm text-warmgray/60 py-16">왼쪽에서 장소를 추가하면<br>이곳에 타임라인이 그려집니다 ☁️</p>
+    </div>
+
+    <!-- 티켓 하단 -->
+    <div class="px-10 pb-8">
+      <div class="border-t border-dashed border-warmgray/40 pt-4 flex items-center justify-between text-[10px] tracking-widest text-warmgray uppercase">
+        <span>Have a nice trip</span>
+        <span id="stampCount" class="text-olive font-medium"></span>
+        <span>Boarding · All Day</span>
+      </div>
+    </div>
+  </section>
+</main>
+
+<!-- ===== SEO / 애드센스 하단 콘텐츠 ===== -->
+<article class="no-print max-w-3xl mx-auto px-4 pb-20 text-ink/90">
+  <div class="bg-white rounded-2xl border border-beige p-8">
+    <h2 class="font-serif text-xl font-semibold mb-4">💡 동선 낭비 없는 효율적인 당일치기 가이드북 제작 팁</h2>
+    <p class="text-sm leading-7 mb-4">당일치기 여행의 성패는 '동선'에서 갈립니다. 하루라는 제한된 시간 안에 이동 시간을 최소화하고 머무는 시간을 최대화하려면, 출발 전 방문할 장소들을 시간 순서대로 정리한 나만의 가이드북을 만들어 두는 것이 가장 효과적입니다. 아래 팁을 참고해 위 툴로 완성도 높은 타임라인을 만들어 보세요.</p>
+
+    <h2 class="font-serif text-lg font-semibold mb-3 mt-8">1. 지도 위에서 '한 방향 동선'을 먼저 그리세요</h2>
+    <p class="text-sm leading-7 mb-4">가고 싶은 장소를 모두 나열한 뒤, 지도 앱에서 위치를 확인하고 한쪽 끝에서 반대쪽 끝으로 흐르는 동선을 잡으면 왔던 길을 되돌아가는 낭비를 줄일 수 있습니다. 지그재그 동선은 체감 이동 시간을 두 배로 늘립니다.</p>
+
+    <h2 class="font-serif text-lg font-semibold mb-3 mt-8">2. 시간 배분의 기본 원칙</h2>
+    <ul class="text-sm leading-7 list-disc pl-5 mb-4 space-y-1">
+      <li>카페·디저트: 40분~1시간, 웨이팅 맛집은 오픈런 기준으로 계획</li>
+      <li>전시·팝업스토어: 1시간~1시간 30분, 예약제 여부 사전 확인</li>
+      <li>식사: 점심은 11시 30분 이전 도착이 웨이팅을 줄이는 핵심</li>
+      <li>이동: 도보 15분 이상이면 대중교통·택시 소요 시간을 메모에 함께 기록</li>
+    </ul>
+
+    <h2 class="font-serif text-lg font-semibold mb-3 mt-8">3. 메모 칸을 200% 활용하는 법</h2>
+    <p class="text-sm leading-7 mb-4">각 장소의 메모 칸에는 추천 메뉴, 휴무일, 예약 링크 키워드, 포토 스팟 위치처럼 현장에서 바로 필요한 정보만 짧게 적는 것이 좋습니다. 정보가 길어지면 오히려 현장에서 읽지 않게 되므로, 한 줄 요약을 원칙으로 삼으세요.</p>
+
+    <h2 class="font-serif text-lg font-semibold mb-3 mt-8">4. 인쇄본과 모바일 저장본을 함께 준비하세요</h2>
+    <p class="text-sm leading-7">완성된 타임라인은 PDF로 저장해 스마트폰에 넣어 두고, 동행이 있다면 A4로 한 장 인쇄해 나눠 가지는 것을 추천합니다. 배터리가 부족한 상황에서도 종이 가이드북 한 장이면 여행의 흐름을 놓치지 않을 수 있습니다.</p>
+  </div>
+</article>
+
+<script>
+let places = [];
+let idSeq = 1;
+
+// 시(hour) 옵션 채우기
+const hourSel = document.getElementById('hour');
+for (let h = 1; h <= 12; h++) {
+  const o = document.createElement('option');
+  o.value = h; o.textContent = h + '시';
+  if (h === 1) o.selected = true;
+  hourSel.appendChild(o);
+}
+
+function to24(ampm, hour, minute) {
+  let h = parseInt(hour, 10) % 12;
+  if (ampm === 'PM') h += 12;
+  return h * 60 + parseInt(minute, 10);
+}
+function fmt(mins) {
+  const h24 = Math.floor(mins / 60), m = mins % 60;
+  const ampm = h24 < 12 ? '오전' : '오후';
+  let h = h24 % 12; if (h === 0) h = 12;
+  return `${ampm} ${h}:${String(m).padStart(2,'0')}`;
+}
+function gapText(a, b) {
+  let d = b - a;
+  if (d <= 0) return null;
+  const h = Math.floor(d / 60), m = d % 60;
+  return (h ? h + '시간 ' : '') + (m ? m + '분' : '') + ' 뒤';
+}
+function esc(s) {
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function addPlace() {
+  const name = document.getElementById('placeName').value.trim();
+  const err = document.getElementById('formError');
+  if (!name) { err.classList.remove('hidden'); return; }
+  err.classList.add('hidden');
+
+  places.push({
+    id: idSeq++,
+    mins: to24(document.getElementById('ampm').value, hourSel.value, document.getElementById('minute').value),
+    name,
+    memo: document.getElementById('placeMemo').value.trim()
+  });
+  autoSort();
+  document.getElementById('placeName').value = '';
+  document.getElementById('placeMemo').value = '';
+  document.getElementById('placeName').focus();
+}
+
+function autoSort() { places.sort((a, b) => a.mins - b.mins); render(); }
+function removePlace(id) { places = places.filter(p => p.id !== id); render(); }
+function move(id, dir) {
+  const i = places.findIndex(p => p.id === id);
+  const j = i + dir;
+  if (j < 0 || j >= places.length) return;
+  [places[i], places[j]] = [places[j], places[i]];
+  render();
+}
+
+function render() {
+  // 좌측 목록
+  const list = document.getElementById('placeList');
+  list.innerHTML = places.map((p, i) => `
+    <li class="flex items-center gap-2 bg-cream border border-beige rounded-xl px-3 py-2">
+      <span class="w-5 h-5 shrink-0 rounded-full bg-olive text-white text-[10px] flex items-center justify-center">${i+1}</span>
+      <div class="flex-1 min-w-0">
+        <p class="text-xs text-warmgray">${fmt(p.mins)}</p>
+        <p class="text-sm font-medium truncate">${esc(p.name)}</p>
+        ${p.memo ? `<p class="text-[11px] text-warmgray truncate">${esc(p.memo)}</p>` : ''}
+      </div>
+      <div class="flex flex-col gap-0.5">
+        <button onclick="move(${p.id},-1)" class="text-warmgray hover:text-olive text-xs leading-none px-1" title="위로">▲</button>
+        <button onclick="move(${p.id},1)" class="text-warmgray hover:text-olive text-xs leading-none px-1" title="아래로">▼</button>
+      </div>
+      <button onclick="removePlace(${p.id})" class="text-warmgray hover:text-red-400 text-sm px-1" title="삭제">✕</button>
+    </li>`).join('');
+  document.getElementById('emptyMsg').style.display = places.length ? 'none' : 'block';
+  document.getElementById('countBadge').textContent = places.length ? `(${places.length})` : '';
+
+  // 캔버스 제목/날짜
+  const t = document.getElementById('tripTitle').value.trim();
+  document.getElementById('canvasTitle').textContent = t || '나의 당일치기 가이드북';
+  const d = new Date();
+  const days = ['SUN','MON','TUE','WED','THU','FRI','SAT'];
+  document.getElementById('canvasDate').textContent =
+    `${d.getFullYear()}. ${String(d.getMonth()+1).padStart(2,'0')}. ${String(d.getDate()).padStart(2,'0')} · ${days[d.getDay()]}`;
+  document.getElementById('stampCount').textContent = places.length ? `${places.length} Stops` : '';
+
+  // 캔버스 타임라인
+  const tl = document.getElementById('timeline');
+  document.getElementById('canvasEmpty').style.display = places.length ? 'none' : 'block';
+  if (!places.length) { tl.innerHTML = ''; return; }
+
+  let html = `<div class="dashed-line absolute left-[15px] top-2 bottom-2"></div>`;
+  places.forEach((p, i) => {
+    html += `
+    <div class="relative pl-12 ${i ? 'mt-1' : ''}">
+      ${i > 0 ? renderGap(places[i-1].mins, p.mins) : ''}
+      <div class="flex items-start gap-3 py-2">
+        <span class="absolute left-0 top-2 w-8 h-8 rounded-full bg-olive text-white font-serif text-sm flex items-center justify-center shadow-sm">${i+1}</span>
+        <div class="flex-1">
+          <p class="text-[11px] tracking-widest text-olive font-medium">${fmt(p.mins)}</p>
+          <p class="font-serif text-base font-semibold leading-snug">${esc(p.name)}</p>
+          ${p.memo ? `<p class="text-xs text-warmgray mt-0.5 leading-relaxed">${esc(p.memo)}</p>` : ''}
+        </div>
+      </div>
+    </div>`;
+  });
+  tl.innerHTML = html;
+}
+
+function renderGap(prev, cur) {
+  const g = gapText(prev, cur);
+  return `
+    <div class="flex items-center gap-2 -ml-1 mb-1 mt-1">
+      <span class="inline-flex items-center gap-1 bg-beige text-warmgray text-[10px] rounded-full px-2.5 py-0.5 tracking-wide ml-1">
+        ↓ 이동${g ? ' · ' + g : ''}
+      </span>
+    </div>`;
+}
+
+render();
+</script>
+</body>
+</html>
